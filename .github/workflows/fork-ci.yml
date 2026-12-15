@@ -9,7 +9,7 @@ on:
       sha:
         description: "commit to verify (PR #1108 HEAD)"
         required: false
-        default: "e17f823e6a5004a2199616b1366f359e6e738783"
+        default: "6a5b6666a633c6a458742bf8ca053607fbb5ce1e"
   push:
     branches: [ci/table-parser]
 
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.sha || 'e17f823e6a5004a2199616b1366f359e6e738783' }}
+          ref: ${{ inputs.sha || '6a5b6666a633c6a458742bf8ca053607fbb5ce1e' }}
           fetch-depth: 0
       - uses: actions/checkout@v4
         with:
@@ -73,7 +73,7 @@ jobs:
           path: ci-branch
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.sha || 'e17f823e6a5004a2199616b1366f359e6e738783' }}
+          ref: ${{ inputs.sha || '6a5b6666a633c6a458742bf8ca053607fbb5ce1e' }}
           path: umi
       - uses: actions/checkout@v4
         with:
