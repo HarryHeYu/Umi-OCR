@@ -1,12 +1,14 @@
 """在 Umi-OCR 的表格解析器上跑 Screen Command 的冻结语料（固定提交）。
 
+与 Screen Command 仓库里的 bench.py 口径一致：把表格方案的真实输出（Markdown）
+解析回二维表再比，文本保留按输出文块算。
+
 用法：python corpus_check.py <umi 仓库根目录> <table_corpus 目录>
 """
 
 import hashlib
 import json
 import os
-import re
 import sys
 import types
 
@@ -25,8 +27,7 @@ if "umi_log" not in sys.modules:
     fake.logger = _L()
     sys.modules["umi_log"] = fake
 
-from ocr.tbpu.parser_tools.line_preprocessing import linePreprocessing  # noqa: E402
-from ocr.tbpu.parser_tools.table_parse import parseTables  # noqa: E402
+from ocr.tbpu import getParser  # noqa: E402
 
 fix_dir = os.path.join(corpus_dir, "fixtures")
 manifest = json.load(open(os.path.join(corpus_dir, "manifest.json"), encoding="utf-8"))
@@ -41,11 +42,64 @@ assert digest.hexdigest() == manifest["sha256"], "语料指纹不一致：%s" % 
 assert manifest["count"] == 102 and manifest["real"] == 30, manifest
 
 
+def split_row(line):
+    cells, cur, bs = [], [], 0
+    for ch in line:
+        if ch == "\\":
+            bs += 1
+            cur.append(ch)
+            continue
+        if ch == "|" and bs % 2 == 0:
+            cells.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        bs = 0
+    cells.append("".join(cur))
+    return cells
+
+
+def unescape(text):
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in "|\\":
+            out.append(text[i + 1])
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def parse_markdown(text):
+    lines = [l for l in text.splitlines() if l.strip()]
+    grid = []
+    for i, line in enumerate(lines):
+        body = line.strip()
+        if body.startswith("|"):
+            body = body[1:]
+        if body.endswith("|"):
+            body = body[:-1]
+        cells = [unescape(c.strip()) for c in split_row(body)]
+        if i == 1 and all(set(c) <= set("-: ") and c for c in cells):
+            continue
+        grid.append(cells)
+    return grid
+
+
+def tables_of(out):
+    return [parse_markdown(b["text"]) for b in out if b["text"].lstrip().startswith("|")]
+
+
+def text_of(blocks):
+    return "".join(b["text"] + b.get("end", "") for b in blocks)
+
+
 def norm(grid):
-    return [[re.sub(r"\s+", " ", c).strip() for c in row] for row in grid]
+    return [[c.strip() for c in row] for row in grid]
 
 
-tables = prose = prose_fp = struct_ok = cell_hit = cell_total = text_ok = text_total = 0
+tables = prose = prose_fp = struct_ok = cell_hit = cell_total = text_ok = text_total = crashes = 0
 for name in sorted(os.listdir(fix_dir)):
     if not name.endswith(".json"):
         continue
@@ -54,19 +108,21 @@ for name in sorted(os.listdir(fix_dir)):
         {"box": [list(p) for p in b["box"]], "score": b.get("score", 0.9), "text": b["text"]}
         for b in fx["blocks"]
     ]
-    if not blocks:  # 空样本：没有块就不会有表
+    if not blocks:
         if fx["kind"] in ("table", "mixed"):
             tables += 1
             struct_ok += 1
         elif fx["kind"] == "prose":
             prose += 1
         continue
-    # 与 Table.run 一致：表格方案用 2.0 的宽高比（单字格不按竖排估角度）
-    pre = linePreprocessing(blocks, minVerticalRatio=2.0)
-    items = [(tb["normalized_bbox"], tb["text"]) for tb in pre]
-    res = parseTables(items)
-    detected = [] if not res else [[t["header"]] + t["rows"] for t in res["tables"]]
-    joined = "".join("".join(r) for g in detected for r in g)
+    try:
+        out = getParser("table").run(blocks)
+    except Exception as exc:  # noqa: BLE001
+        crashes += 1
+        print("CRASH", name, type(exc).__name__, exc)
+        continue
+    detected = tables_of(out)
+    joined = text_of(out)
     for b in fx["blocks"]:
         text_total += 1
         text_ok += b["text"] in joined
@@ -92,7 +148,8 @@ for name in sorted(os.listdir(fix_dir)):
 
 print("表格样本 %d：结构完全匹配 %d，单元格 %d/%d" % (tables, struct_ok, cell_hit, cell_total))
 print("正文样本 %d：误判 %d" % (prose, prose_fp))
-print("原始文本保留 %d/%d" % (text_ok, text_total))
+print("原始文本保留 %d/%d，崩溃 %d" % (text_ok, text_total, crashes))
+assert crashes == 0, "解析崩溃"
 assert tables == 87 and struct_ok == 87, "结构回归"
 assert cell_hit == cell_total == 1301, "单元格回归"
 assert prose_fp == 0 and text_ok == text_total, "正文/文本回归"
