@@ -57,7 +57,7 @@ for name in sorted(os.listdir(fix_dir)):
     items = [(tb["normalized_bbox"], tb["text"]) for tb in linePreprocessing(blocks)]
     res = parseTables(items)
     detected = [] if not res else [[t["header"]] + t["rows"] for t in res["tables"]]
-    joined = "".join("".join(t["header"]) + "".join("".join(r) for r in t["rows"]) for t in detected)
+    joined = "".join("".join(r) for g in detected for r in g)
     for b in fx["blocks"]:
         text_total += 1
         text_ok += b["text"] in joined
