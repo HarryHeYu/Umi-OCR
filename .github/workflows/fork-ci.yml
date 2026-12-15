@@ -1,0 +1,88 @@
+name: fork-ci-table-parser
+
+# Fork 里的隔离验证：只验证 PR #1108 的代码，不把 CI 配置放进 PR 分支。
+# workflow_dispatch 可指定要验证的 commit（默认 PR #1108 的 HEAD）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "commit to verify (PR #1108 HEAD)"
+        required: false
+        default: "b663117f27c1ca160767f2ac32bd42f3824cd47b"
+  push:
+    branches: [ci/table-parser]
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    name: unittest py${{ matrix.python }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.8", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || 'b663117f27c1ca160767f2ac32bd42f3824cd47b' }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Show verified commit
+        shell: bash
+        run: |
+          echo "checked out: $(git rev-parse HEAD)"
+          git log -1 --oneline
+      - name: Syntax and import check
+        shell: bash
+        run: |
+          python -m compileall -q UmiOCR-data/py_src/ocr/tbpu tests
+          python -c "
+import sys, types
+sys.path.insert(0, 'UmiOCR-data/py_src')
+m = types.ModuleType('umi_log')
+class L:
+    def debug(self, *a, **k): pass
+    info = warning = error = debug
+m.logger = L()
+sys.modules['umi_log'] = m
+from ocr.tbpu import getParser
+print('table parser:', type(getParser('table')).__name__)
+"
+      - name: Unit tests
+        shell: bash
+        run: python -m unittest discover -s tests -v > /tmp/unittest.log 2>&1 || (tail -n 80 /tmp/unittest.log; exit 1)
+      - name: Unit test summary
+        shell: bash
+        run: tail -n 6 /tmp/unittest.log
+
+  corpus:
+    name: frozen corpus (102 samples, pinned commit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci-branch
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || 'b663117f27c1ca160767f2ac32bd42f3824cd47b' }}
+          path: umi
+      - uses: actions/checkout@v4
+        with:
+          repository: HarryHeYu/screen-command
+          ref: 394e6b9c0fe212e8f30d556afed2973260776934
+          path: sc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - name: Verify verified commit
+        run: git -C umi rev-parse HEAD
+      - name: Run frozen corpus through Umi table parser
+        run: python ci-branch/.github/ci/corpus_check.py umi sc/tests/data/table_corpus
