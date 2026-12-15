@@ -1,4 +1,4 @@
-name: fork-ci-table-parser
+﻿name: fork-ci-table-parser
 
 # Fork 里的隔离验证：只验证 PR #1108 的代码，不把 CI 配置放进 PR 分支。
 # workflow_dispatch 可指定要验证的 commit（默认 PR #1108 的 HEAD）。
@@ -31,6 +31,10 @@ jobs:
         with:
           ref: ${{ inputs.sha || 'b663117f27c1ca160767f2ac32bd42f3824cd47b' }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          path: ci-branch
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -43,18 +47,7 @@ jobs:
         shell: bash
         run: |
           python -m compileall -q UmiOCR-data/py_src/ocr/tbpu tests
-          python -c "
-import sys, types
-sys.path.insert(0, 'UmiOCR-data/py_src')
-m = types.ModuleType('umi_log')
-class L:
-    def debug(self, *a, **k): pass
-    info = warning = error = debug
-m.logger = L()
-sys.modules['umi_log'] = m
-from ocr.tbpu import getParser
-print('table parser:', type(getParser('table')).__name__)
-"
+          python ci-branch/.github/ci/import_check.py
       - name: Unit tests
         shell: bash
         run: python -m unittest discover -s tests -v > /tmp/unittest.log 2>&1 || (tail -n 80 /tmp/unittest.log; exit 1)
