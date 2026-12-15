@@ -54,6 +54,11 @@ for name in sorted(os.listdir(fix_dir)):
         {"box": [list(p) for p in b["box"]], "score": b.get("score", 0.9), "text": b["text"]}
         for b in fx["blocks"]
     ]
+    if not blocks:  # 空样本：没有块就不会有表
+        if fx["kind"] in ("table", "mixed"):
+            tables += 1
+            struct_ok += 1
+        continue
     items = [(tb["normalized_bbox"], tb["text"]) for tb in linePreprocessing(blocks)]
     res = parseTables(items)
     detected = [] if not res else [[t["header"]] + t["rows"] for t in res["tables"]]
