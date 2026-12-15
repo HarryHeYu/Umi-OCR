@@ -58,8 +58,12 @@ for name in sorted(os.listdir(fix_dir)):
         if fx["kind"] in ("table", "mixed"):
             tables += 1
             struct_ok += 1
+        elif fx["kind"] == "prose":
+            prose += 1
         continue
-    items = [(tb["normalized_bbox"], tb["text"]) for tb in linePreprocessing(blocks)]
+    # 与 Table.run 一致：表格方案用 2.0 的宽高比（单字格不按竖排估角度）
+    pre = linePreprocessing(blocks, minVerticalRatio=2.0)
+    items = [(tb["normalized_bbox"], tb["text"]) for tb in pre]
     res = parseTables(items)
     detected = [] if not res else [[t["header"]] + t["rows"] for t in res["tables"]]
     joined = "".join("".join(r) for g in detected for r in g)
